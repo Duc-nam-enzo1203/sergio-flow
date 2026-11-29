@@ -15,6 +15,7 @@ import { QuotesWorkspace } from "@/components/workspaces/QuotesWorkspace";
 import { CalendarWorkspace } from "@/components/workspaces/CalendarWorkspace";
 import { ReposWorkspace } from "@/components/workspaces/ReposWorkspace";
 import { McpWorkspace } from "@/components/workspaces/McpWorkspace";
+import { SettingsWorkspace } from "@/components/workspaces/SettingsWorkspace";
 
 function SergioFlowShell() {
   const { activeView, currentUser, authReady } = useFlow();
@@ -48,6 +49,7 @@ function SergioFlowShell() {
             {activeView === "calendar" && <CalendarWorkspace key="calendar" />}
             {activeView === "repos" && <ReposWorkspace key="repos" />}
             {activeView === "mcp" && <McpWorkspace key="mcp" />}
+            {activeView === "settings" && <SettingsWorkspace key="settings" />}
           </AnimatePresence>
         </main>
       </div>

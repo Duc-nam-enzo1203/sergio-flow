@@ -20,6 +20,7 @@ import {
   Clock,
   Heart,
   Star,
+  RefreshCw,
 } from "lucide-react";
 import { useFlow } from "@/context/FlowContext";
 import {
@@ -56,6 +57,8 @@ export function BentoHome() {
     toggleSaveRepo,
     addEmail,
     pushIslandNotice,
+    googleSyncing,
+    syncGoogleGmail,
   } = useFlow();
 
   const [repoFilter, setRepoFilter] = useState<"trending" | "saved">("trending");
@@ -502,6 +505,19 @@ export function BentoHome() {
                     </option>
                   ))}
                 </select>
+              )}
+              {googleAccounts.some((a) => a.connected) && (
+                <button
+                  onClick={() => syncGoogleGmail()}
+                  disabled={googleSyncing}
+                  className="w-8 h-8 rounded-lg liquid-glass-pill hover:bg-slate-500/10 flex items-center justify-center transition-colors disabled:opacity-50"
+                  title="Đồng bộ Gmail thật"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${googleSyncing ? "animate-spin" : ""}`}
+                    strokeWidth={1.75}
+                  />
+                </button>
               )}
               <button
                 onClick={() => setShowQuickMail((p) => !p)}

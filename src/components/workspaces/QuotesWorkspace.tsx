@@ -10,6 +10,7 @@ import {
   Sparkles,
   Globe,
   Loader2,
+  Trash2,
 } from "lucide-react";
 import { useFlow } from "@/context/FlowContext";
 import { SPRING_MORPH, formatVnd } from "@/lib/format";
@@ -24,6 +25,8 @@ export function QuotesWorkspace() {
     addQuote,
     generateQuoteFromProject,
     addQuoteItem,
+    deleteQuoteItem,
+    deleteQuote,
     crawlWebsite,
   } = useFlow();
 
@@ -152,13 +155,23 @@ export function QuotesWorkspace() {
             <span>Tạo thủ công</span>
           </button>
           {activeQuote && (
-            <button
-              onClick={() => setPreviewQuoteId(activeQuote.id)}
-              className="h-9 px-4 rounded-lg bg-[#007aff] hover:bg-[#0066d6] text-white text-xs font-medium flex items-center gap-1.5 transition-colors"
-            >
-              <FileText className="w-4 h-4" strokeWidth={1.75} />
-              <span>Xem Link & PDF</span>
-            </button>
+            <>
+              <button
+                onClick={() => deleteQuote(activeQuote.id)}
+                className="h-9 px-3 rounded-lg liquid-glass-pill hover:bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs font-medium flex items-center gap-1.5 transition-colors"
+                title="Xóa bảng báo giá này"
+              >
+                <Trash2 className="w-4 h-4" strokeWidth={1.75} />
+                <span>Xóa báo giá</span>
+              </button>
+              <button
+                onClick={() => setPreviewQuoteId(activeQuote.id)}
+                className="h-9 px-4 rounded-lg bg-[#007aff] hover:bg-[#0066d6] text-white text-xs font-medium flex items-center gap-1.5 transition-colors"
+              >
+                <FileText className="w-4 h-4" strokeWidth={1.75} />
+                <span>Xem Link & PDF</span>
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -407,13 +420,23 @@ export function QuotesWorkspace() {
                           </span>
                         )}
                       </div>
-                      <div className="text-right tabular-nums">
-                        <p className="text-xs font-mono text-slate-500">
-                          {item.hours}h × {formatVnd(item.rateVnd)}
-                        </p>
-                        <p className="text-base font-semibold">
-                          {formatVnd(item.hours * item.rateVnd)}
-                        </p>
+                      <div className="flex items-center gap-3">
+                        <div className="text-right tabular-nums">
+                          <p className="text-xs font-mono text-slate-500">
+                            {item.hours}h × {formatVnd(item.rateVnd)}
+                          </p>
+                          <p className="text-base font-semibold">
+                            {formatVnd(item.hours * item.rateVnd)}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => deleteQuoteItem(activeQuote.id, item.id)}
+                          title="Xóa hạng mục này"
+                          className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 transition-colors shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" strokeWidth={1.75} />
+                        </button>
                       </div>
                     </div>
                   );

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getServerEnv } from "@/lib/env-store";
 
 export interface CrawledFeature {
   name: string;
@@ -179,8 +180,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "URL không hợp lệ." }, { status: 400 });
     }
 
-    const firecrawlKey = (body?.firecrawlApiKey || process.env.FIRECRAWL_API_KEY || "").trim();
-    const geminiKey = (body?.geminiApiKey || process.env.GEMINI_API_KEY || "").trim();
+    const firecrawlKey = (body?.firecrawlApiKey || getServerEnv("FIRECRAWL_API_KEY")).trim();
+    const geminiKey = (body?.geminiApiKey || getServerEnv("GEMINI_API_KEY")).trim();
 
     let markdown = "";
     let rawHtml = "";

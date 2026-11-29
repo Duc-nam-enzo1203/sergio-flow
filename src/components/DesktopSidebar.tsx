@@ -13,10 +13,11 @@ import {
   Sun,
   Moon,
   LogOut,
-  Layers,
   PanelLeftClose,
   PanelLeftOpen,
+  Settings,
 } from "lucide-react";
+import { SergioFlowLogo } from "@/components/SergioFlowLogo";
 import { useFlow } from "@/context/FlowContext";
 import { ActiveView } from "@/types/flow";
 import { SPRING_SNAPPY } from "@/lib/format";
@@ -52,6 +53,7 @@ export function DesktopSidebar() {
     { id: "calendar", label: "Lịch & Meet", icon: CalendarDays, count: events.length },
     { id: "repos", label: "GitHub Vault", icon: GitBranch, count: repos.length },
     { id: "mcp", label: "MCP Hub", icon: Cpu, count: mcps.filter((m) => m.enabled).length },
+    { id: "settings", label: "Cài đặt API", icon: Settings },
   ];
 
   return (
@@ -68,9 +70,7 @@ export function DesktopSidebar() {
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center shrink-0">
-              <Layers className="w-4 h-4" strokeWidth={1.75} />
-            </div>
+            <SergioFlowLogo size={32} animated />
             {!collapsed && (
               <span className="text-sm font-semibold tracking-tight truncate">
                 Sergio Flow

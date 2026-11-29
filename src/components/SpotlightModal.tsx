@@ -22,6 +22,7 @@ const QUICK_COMMANDS = [
   { id: "go-calendar", label: "Tạo lịch làm việc & Google Meet mới", view: "calendar" as const },
   { id: "go-repos", label: "Lưu GitHub Repo mới vào Kho", view: "repos" as const },
   { id: "go-mcp", label: "Cấu hình MCP Server mới", view: "mcp" as const },
+  { id: "go-settings", label: "Cài đặt & Kết nối toàn bộ API (Google, Gemini, Firecrawl)", view: "settings" as const },
 ];
 
 export function SpotlightModal() {

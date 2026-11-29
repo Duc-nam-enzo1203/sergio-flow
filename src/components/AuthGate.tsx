@@ -11,8 +11,8 @@ import {
   CheckCircle2,
   Sun,
   Moon,
-  Layers,
 } from "lucide-react";
+import { SergioFlowLogo } from "@/components/SergioFlowLogo";
 import { useFlow } from "@/context/FlowContext";
 import { SPRING_SNAPPY } from "@/lib/format";
 
@@ -126,9 +126,7 @@ export function AuthGate() {
       >
         {/* Brand */}
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center shrink-0">
-            <Layers className="w-5 h-5" strokeWidth={1.75} />
-          </div>
+          <SergioFlowLogo size={44} animated />
           <div>
             <h1 className="text-lg font-semibold tracking-tight">Sergio Flow</h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">

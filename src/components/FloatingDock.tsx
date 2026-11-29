@@ -13,6 +13,7 @@ import {
   Sun,
   Moon,
   LogOut,
+  Settings,
 } from "lucide-react";
 import { useFlow } from "@/context/FlowContext";
 import { ActiveView } from "@/types/flow";
@@ -29,6 +30,7 @@ const DOCK_ITEMS: {
   { id: "calendar", label: "Lịch", icon: CalendarDays },
   { id: "repos", label: "Repos", icon: GitBranch },
   { id: "mcp", label: "MCP", icon: Cpu },
+  { id: "settings", label: "Cài đặt", icon: Settings },
 ];
 
 export function FloatingDock() {

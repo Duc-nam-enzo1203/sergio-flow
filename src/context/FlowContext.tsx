@@ -126,6 +126,15 @@ interface FlowContextValue {
   crawlWebsite: (url: string) => Promise<{ ok: boolean; data?: CrawlWebsiteResult; error?: string }>;
   refreshWeeklyTrending: (language?: string) => Promise<void>;
 
+  // Google OAuth & Live Sync
+  googleConfigured: boolean;
+  googleRedirectUri: string;
+  googleSyncing: boolean;
+  refreshGoogleStatus: () => Promise<void>;
+  syncGoogleCalendar: () => Promise<void>;
+  syncGoogleGmail: () => Promise<void>;
+  disconnectGoogleAccount: (email: string) => Promise<void>;
+
   // CRUD Mutations
   addProject: (input: {
     name: string;
@@ -189,8 +198,11 @@ interface FlowContextValue {
     endTime: string,
     type: CalendarEvent["type"],
     projectId?: string,
-    accountEmail?: string
-  ) => void;
+    accountEmail?: string,
+    date?: string
+  ) => Promise<void>;
+  deleteEvent: (eventId: string) => Promise<void>;
+  clearLocalEvents: () => void;
   addGoogleAccount: (email: string, label: string) => void;
 
   addQuote: (input: {
@@ -209,6 +221,8 @@ interface FlowContextValue {
     rateVnd: number,
     repoId?: string
   ) => void;
+  deleteQuoteItem: (quoteId: string, itemId: string) => void;
+  deleteQuote: (quoteId: string) => void;
   updateQuoteStatus: (quoteId: string, status: Quote["status"]) => void;
 
   addMcpServer: (input: {
@@ -256,6 +270,12 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
 
   const [islandNotice, setIslandNotice] = useState<IslandNotice | null>(null);
   const [aiProcessing, setAiProcessing] = useState(false);
+
+  const [googleConfigured, setGoogleConfigured] = useState(false);
+  const [googleRedirectUri, setGoogleRedirectUri] = useState(
+    "http://localhost:3000/api/google/callback"
+  );
+  const [googleSyncing, setGoogleSyncing] = useState(false);
 
   // Load auth session on mount
   useEffect(() => {
@@ -442,11 +462,193 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const syncGoogleCalendar = useCallback(async () => {
+    setGoogleSyncing(true);
+    try {
+      const res = await fetch("/api/google/calendar", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.connected && Array.isArray(data.events)) {
+        const syncedEvents: CalendarEvent[] = data.events;
+        setEvents((prev) => {
+          const localOnly = prev.filter((e) => !e.isGoogleSynced);
+          return [...syncedEvents, ...localOnly];
+        });
+      }
+    } catch {
+      // ignore
+    } finally {
+      setGoogleSyncing(false);
+    }
+  }, []);
+
+  const syncGoogleGmail = useCallback(async () => {
+    setGoogleSyncing(true);
+    try {
+      const res = await fetch("/api/google/gmail", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.connected && Array.isArray(data.emails)) {
+        const syncedEmails: EmailThread[] = data.emails;
+        setEmails((prev) => {
+          const localOnly = prev.filter((m) => !m.isGoogleSynced);
+          return [...syncedEmails, ...localOnly];
+        });
+      }
+    } catch {
+      // ignore
+    } finally {
+      setGoogleSyncing(false);
+    }
+  }, []);
+
+  const refreshGoogleStatus = useCallback(async () => {
+    try {
+      const res = await fetch("/api/google/status", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      setGoogleConfigured(Boolean(data.configured));
+      if (data.redirectUri) setGoogleRedirectUri(String(data.redirectUri));
+
+      const oauthAccounts: {
+        email: string;
+        name: string;
+        picture?: string;
+      }[] = Array.isArray(data.accounts) ? data.accounts : [];
+
+      if (oauthAccounts.length > 0) {
+        const colors = [
+          "bg-blue-500",
+          "bg-emerald-500",
+          "bg-violet-500",
+          "bg-orange-500",
+        ];
+        setGoogleAccounts((prev) => {
+          const oauthMap = new Map(
+            oauthAccounts.map((a) => [a.email.toLowerCase(), a])
+          );
+          const merged = prev.map((acc) => {
+            const match = oauthMap.get(acc.email.toLowerCase());
+            return match
+              ? { ...acc, connected: true, picture: match.picture }
+              : { ...acc, connected: false };
+          });
+          oauthAccounts.forEach((oa, idx) => {
+            if (
+              !merged.some(
+                (m) => m.email.toLowerCase() === oa.email.toLowerCase()
+              )
+            ) {
+              merged.unshift({
+                id: `acc_oauth_${oa.email}`,
+                email: oa.email,
+                label: oa.name || "Google OAuth",
+                color: colors[(merged.length + idx) % colors.length],
+                connected: true,
+                picture: oa.picture,
+              });
+            }
+          });
+          return merged;
+        });
+
+        await Promise.all([syncGoogleCalendar(), syncGoogleGmail()]);
+      } else {
+        setGoogleAccounts((prev) =>
+          prev.map((acc) => ({ ...acc, connected: false }))
+        );
+      }
+    } catch {
+      // ignore
+    }
+  }, [syncGoogleCalendar, syncGoogleGmail]);
+
+  const disconnectGoogleAccount = useCallback(
+    async (email: string) => {
+      try {
+        await fetch("/api/google/disconnect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email }),
+        });
+        setGoogleAccounts((prev) =>
+          prev.map((a) =>
+            a.email.toLowerCase() === email.toLowerCase()
+              ? { ...a, connected: false }
+              : a
+          )
+        );
+        setEvents((prev) =>
+          prev.filter(
+            (e) =>
+              !(
+                e.isGoogleSynced &&
+                e.accountEmail.toLowerCase() === email.toLowerCase()
+              )
+          )
+        );
+        setEmails((prev) =>
+          prev.filter(
+            (m) =>
+              !(
+                m.isGoogleSynced &&
+                m.accountEmail.toLowerCase() === email.toLowerCase()
+              )
+          )
+        );
+        pushIslandNotice({
+          title: "Đã ngắt kết nối Google",
+          detail: email,
+          tone: "blue",
+        });
+      } catch {
+        // ignore
+      }
+    },
+    [pushIslandNotice]
+  );
+
   useEffect(() => {
     if (currentUser) {
       refreshWeeklyTrending();
+      refreshGoogleStatus();
     }
-  }, [currentUser, refreshWeeklyTrending]);
+  }, [currentUser, refreshWeeklyTrending, refreshGoogleStatus]);
+
+  // Handle OAuth callback query params (?google_connected=... or ?google_error=...)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const connectedEmail = params.get("google_connected");
+    const googleError = params.get("google_error");
+    const targetView = params.get("view") as ActiveView | null;
+
+    if (!connectedEmail && !googleError) return;
+
+    if (targetView) setActiveView(targetView);
+
+    if (connectedEmail) {
+      pushIslandNotice({
+        title: "Đã ủy quyền Google thành công",
+        detail: `${connectedEmail} · Đã bật Calendar, Meet & Gmail`,
+        tone: "emerald",
+      });
+      refreshGoogleStatus();
+    } else if (googleError) {
+      pushIslandNotice({
+        title: "Chưa thể kết nối Google",
+        detail:
+          googleError === "missing_config"
+            ? "Thiếu GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET trong .env.local"
+            : `Lỗi OAuth: ${googleError}`,
+        tone: "orange",
+      });
+      setActiveView("calendar");
+    }
+
+    const cleanUrl = window.location.pathname;
+    window.history.replaceState({}, "", cleanUrl);
+  }, [pushIslandNotice, refreshGoogleStatus]);
 
   const saveApiKeys = useCallback(
     (keys: ApiKeysConfig) => {
@@ -991,37 +1193,137 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
   );
 
   const createQuickMeet = useCallback(
-    (
+    async (
       title: string,
       startTime: string,
       endTime: string,
       type: CalendarEvent["type"],
       projectId?: string,
-      accountEmail?: string
+      accountEmail?: string,
+      date?: string
     ) => {
-      const code = Math.random().toString(36).slice(2, 5);
-      const acc =
-        accountEmail || googleAccounts[0]?.email || currentUser?.email || "";
+      const targetEmail =
+        accountEmail ||
+        googleAccounts.find((a) => a.connected)?.email ||
+        googleAccounts[0]?.email ||
+        currentUser?.email ||
+        "";
+      const targetAccount = googleAccounts.find(
+        (a) => a.email.toLowerCase() === targetEmail.toLowerCase()
+      );
+      const eventDate =
+        date ||
+        new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
+
+      // If this Google account is OAuth-connected, create a REAL Google Calendar event (+ real Google Meet link)
+      if (targetAccount?.connected) {
+        try {
+          const res = await fetch("/api/google/calendar", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: title.trim(),
+              date: eventDate,
+              startTime: startTime || "09:00",
+              endTime: endTime || "09:30",
+              type,
+              accountEmail: targetAccount.email,
+            }),
+          });
+          const data = await res.json();
+          if (res.ok && data.event) {
+            const created: CalendarEvent = {
+              ...data.event,
+              projectId: projectId || undefined,
+            };
+            setEvents((prev) => [created, ...prev]);
+            pushIslandNotice({
+              title:
+                type === "meet"
+                  ? "Đã tạo Google Meet thật trên Calendar"
+                  : "Đã thêm lên Google Calendar",
+              detail: `${created.title} (${created.startTime} - ${created.endTime})`,
+              tone: "emerald",
+            });
+            return;
+          }
+          pushIslandNotice({
+            title: "Lỗi tạo Google Calendar",
+            detail: data?.error || "Vui lòng kiểm tra lại kết nối Google",
+            tone: "orange",
+          });
+          return;
+        } catch {
+          pushIslandNotice({
+            title: "Không thể kết nối Google Calendar",
+            detail: "Đã lưu tạm ở chế độ local",
+            tone: "orange",
+          });
+        }
+      }
+
+      // Fallback local-only event (never generate fake meet.google.com links)
       const newEvent: CalendarEvent = {
         id: `ev_${Date.now()}`,
         title: title.trim(),
+        date: eventDate,
         startTime: startTime || "09:00",
         endTime: endTime || "09:30",
         type,
-        meetUrl:
-          type === "meet" ? `https://meet.google.com/sf-${code}-vn` : undefined,
-        accountEmail: acc,
+        meetUrl: undefined,
+        accountEmail: targetEmail,
         projectId: projectId || undefined,
+        isGoogleSynced: false,
       };
       setEvents((prev) => [newEvent, ...prev]);
       pushIslandNotice({
-        title: type === "meet" ? "Đã tạo Google Meet" : "Đã thêm lịch",
-        detail: `${newEvent.title} (${newEvent.startTime} - ${newEvent.endTime})`,
-        tone: "blue",
+        title:
+          type === "meet"
+            ? "Đã lưu lịch (chưa tạo phòng Meet thật)"
+            : "Đã thêm lịch nội bộ",
+        detail:
+          type === "meet"
+            ? "Kết nối Google OAuth ở mục Lịch để tạo link Google Meet thật"
+            : `${newEvent.title} (${newEvent.startTime} - ${newEvent.endTime})`,
+        tone: type === "meet" ? "orange" : "blue",
       });
     },
     [currentUser?.email, googleAccounts, pushIslandNotice]
   );
+
+  const deleteEvent = useCallback(
+    async (eventId: string) => {
+      const target = events.find((e) => e.id === eventId);
+      setEvents((prev) => prev.filter((e) => e.id !== eventId));
+      if (target?.isGoogleSynced) {
+        try {
+          await fetch(
+            `/api/google/calendar?id=${encodeURIComponent(
+              eventId
+            )}&accountEmail=${encodeURIComponent(target.accountEmail)}`,
+            { method: "DELETE" }
+          );
+        } catch {
+          // ignore
+        }
+      }
+      pushIslandNotice({
+        title: "Đã xóa lịch",
+        detail: target?.title || "Sự kiện đã được xóa",
+        tone: "blue",
+      });
+    },
+    [events, pushIslandNotice]
+  );
+
+  const clearLocalEvents = useCallback(() => {
+    setEvents((prev) => prev.filter((e) => e.isGoogleSynced));
+    pushIslandNotice({
+      title: "Đã dọn lịch local cũ",
+      detail: "Chỉ giữ lại các lịch đồng bộ từ Google Calendar",
+      tone: "blue",
+    });
+  }, [pushIslandNotice]);
 
   const addGoogleAccount = useCallback(
     (email: string, label: string) => {
@@ -1154,6 +1456,30 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       );
     },
     []
+  );
+
+  const deleteQuoteItem = useCallback((quoteId: string, itemId: string) => {
+    setQuotes((prev) =>
+      prev.map((q) =>
+        q.id === quoteId
+          ? { ...q, items: q.items.filter((it) => it.id !== itemId) }
+          : q
+      )
+    );
+  }, []);
+
+  const deleteQuote = useCallback(
+    (quoteId: string) => {
+      const target = quotes.find((q) => q.id === quoteId);
+      setQuotes((prev) => prev.filter((q) => q.id !== quoteId));
+      if (previewQuoteId === quoteId) setPreviewQuoteId(null);
+      pushIslandNotice({
+        title: "Đã xóa báo giá",
+        detail: target?.title || "Bảng báo giá đã được xóa",
+        tone: "blue",
+      });
+    },
+    [previewQuoteId, pushIslandNotice, quotes]
   );
 
   const addMcpServer = useCallback(
@@ -1378,6 +1704,13 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       saveApiKeys,
       crawlWebsite,
       refreshWeeklyTrending,
+      googleConfigured,
+      googleRedirectUri,
+      googleSyncing,
+      refreshGoogleStatus,
+      syncGoogleCalendar,
+      syncGoogleGmail,
+      disconnectGoogleAccount,
       addProject,
       updateProject,
       deleteProject,
@@ -1396,10 +1729,14 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       linkRepoToProject,
       addEmail,
       createQuickMeet,
+      deleteEvent,
+      clearLocalEvents,
       addGoogleAccount,
       addQuote,
       generateQuoteFromProject,
       addQuoteItem,
+      deleteQuoteItem,
+      deleteQuote,
       updateQuoteStatus,
       addMcpServer,
       toggleMcpServer,
@@ -1445,6 +1782,13 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       saveApiKeys,
       crawlWebsite,
       refreshWeeklyTrending,
+      googleConfigured,
+      googleRedirectUri,
+      googleSyncing,
+      refreshGoogleStatus,
+      syncGoogleCalendar,
+      syncGoogleGmail,
+      disconnectGoogleAccount,
       addProject,
       updateProject,
       deleteProject,
@@ -1463,10 +1807,14 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       linkRepoToProject,
       addEmail,
       createQuickMeet,
+      deleteEvent,
+      clearLocalEvents,
       addGoogleAccount,
       addQuote,
       generateQuoteFromProject,
       addQuoteItem,
+      deleteQuoteItem,
+      deleteQuote,
       updateQuoteStatus,
       addMcpServer,
       toggleMcpServer,

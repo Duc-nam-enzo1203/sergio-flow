@@ -21,6 +21,8 @@ export interface GoogleAccountLink {
   email: string;
   label: string;
   color: string;
+  connected?: boolean;
+  picture?: string;
 }
 
 export interface SOPItem {
@@ -113,14 +115,17 @@ export interface Quote {
 export interface CalendarEvent {
   id: string;
   title: string;
+  date?: string;
   startTime: string;
   endTime: string;
   type: "meet" | "focus" | "deadline";
   meetUrl?: string;
+  htmlLink?: string;
   accountEmail: string;
   projectId?: string;
   attendees?: string[];
   minutesUntil?: number;
+  isGoogleSynced?: boolean;
 }
 
 export interface EmailThread {
@@ -134,6 +139,7 @@ export interface EmailThread {
   time: string;
   unread: boolean;
   projectId?: string;
+  isGoogleSynced?: boolean;
 }
 
 export interface GitHubRepo {
@@ -170,7 +176,8 @@ export type ActiveView =
   | "quotes"
   | "calendar"
   | "repos"
-  | "mcp";
+  | "mcp"
+  | "settings";
 
 export type DragPayload =
   | { type: "repo"; id: string; label: string }
