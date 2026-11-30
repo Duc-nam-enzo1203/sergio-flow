@@ -13,20 +13,27 @@ export async function GET(req: NextRequest) {
   const code = searchParams.get("code");
   const state = searchParams.get("state");
 
-  if (error) {
-    const url = new URL("/", origin);
-    url.searchParams.set("google_error", error);
-    return NextResponse.redirect(url);
-  }
-
   const cookieStore = await cookies();
   const expectedState = cookieStore.get(GOOGLE_STATE_COOKIE)?.value;
   cookieStore.delete(GOOGLE_STATE_COOKIE);
 
-  if (!code || !state || !expectedState || state !== expectedState) {
-    const url = new URL("/", origin);
-    url.searchParams.set("google_error", "invalid_state");
+  const stateParts = (expectedState || "").split(".");
+  const intent = stateParts[1] === "login" ? "login" : "connect";
+  const isPopup = stateParts.includes("popup");
+
+  const buildErrorRedirect = (errCode: string) => {
+    const url = new URL(isPopup ? "/google-auth-done" : "/", origin);
+    url.searchParams.set("google_error", errCode);
+    if (!isPopup && intent === "login") url.searchParams.set("intent", "login");
     return NextResponse.redirect(url);
+  };
+
+  if (error) {
+    return buildErrorRedirect(error);
+  }
+
+  if (!code || !state || !expectedState || state !== expectedState) {
+    return buildErrorRedirect("invalid_state");
   }
 
   const { clientId, clientSecret, redirectUri, configured } =
@@ -94,9 +101,13 @@ export async function GET(req: NextRequest) {
       scopes: tokenData.scope ? String(tokenData.scope) : undefined,
     });
 
-    const url = new URL("/", origin);
-    url.searchParams.set("google_connected", email);
-    url.searchParams.set("view", "calendar");
+    const url = new URL(isPopup ? "/google-auth-done" : "/", origin);
+    if (intent === "login") {
+      url.searchParams.set("google_login", email);
+    } else {
+      url.searchParams.set("google_connected", email);
+      url.searchParams.set("view", "calendar");
+    }
     return NextResponse.redirect(url);
   } catch {
     const url = new URL("/", origin);

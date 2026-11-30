@@ -12,6 +12,7 @@ import {
   ActiveView,
   ApiKeysConfig,
   CalendarEvent,
+  DailyInfoSubView,
   DragPayload,
   EmailThread,
   GitHubRepo,
@@ -24,10 +25,12 @@ import {
   ProjectType,
   Quote,
   RepoCategory,
+  ScheduledEmail,
   UserProfile,
 } from "@/types/flow";
 import { STAGE_LABELS, createDefaultSopTemplate } from "@/data/mock-data";
 import type { CrawlWebsiteResult } from "@/app/api/crawl-website/route";
+import type { AnalyzedRepoDTO } from "@/app/api/github-analyze/route";
 
 export interface IslandNotice {
   id: string;
@@ -43,6 +46,7 @@ interface PersistedWorkspaceData {
   tasks: KanbanTask[];
   events: CalendarEvent[];
   emails: EmailThread[];
+  scheduledEmails: ScheduledEmail[];
   repos: GitHubRepo[];
   repoCategories: RepoCategory[];
   quotes: Quote[];
@@ -53,7 +57,20 @@ interface PersistedWorkspaceData {
 
 const USERS_KEY = "sergio-flow-users-v1";
 const SESSION_KEY = "sergio-flow-session-v1";
+const TRENDING_CACHE_KEY = "sergio-flow-trending-cache-v1";
 const workspaceKey = (userId: string) => `sergio-flow-data-${userId}`;
+
+function getTrendingSlotKey(now = new Date()): string {
+  const dateStr = now.toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
+  const hour = Number(
+    now.toLocaleTimeString("en-GB", {
+      hour: "2-digit",
+      hour12: false,
+      timeZone: "Asia/Ho_Chi_Minh",
+    })
+  );
+  return `${dateStr}_${hour < 12 ? "00" : "12"}`;
+}
 
 function simpleHash(input: string): string {
   let hash = 0;
@@ -75,12 +92,16 @@ interface FlowContextValue {
   register: (name: string, email: string, password: string) => { ok: boolean; error?: string };
   requestPasswordReset: (email: string) => { ok: boolean; code?: string; error?: string };
   resetPassword: (email: string, newPassword: string) => { ok: boolean; error?: string };
-  loginWithGoogle: (email: string, name: string) => void;
+  loginWithGoogle: (email: string, name: string, picture?: string) => void;
+  googleOAuthError: string | null;
+  clearGoogleOAuthError: () => void;
   logout: () => void;
 
   // Navigation & focus
   activeView: ActiveView;
   setActiveView: (view: ActiveView) => void;
+  dailyInfoSubView: DailyInfoSubView;
+  setDailyInfoSubView: (sub: DailyInfoSubView) => void;
   selectedProjectId: string | null;
   setSelectedProjectId: (id: string | null) => void;
   focusedProjectId: string | null;
@@ -92,6 +113,7 @@ interface FlowContextValue {
   tasks: KanbanTask[];
   events: CalendarEvent[];
   emails: EmailThread[];
+  scheduledEmails: ScheduledEmail[];
   repos: GitHubRepo[];
   repoCategories: RepoCategory[];
   trendingRepos: GitHubRepo[];
@@ -124,7 +146,12 @@ interface FlowContextValue {
   // Live API & AI Actions
   saveApiKeys: (keys: ApiKeysConfig) => void;
   crawlWebsite: (url: string) => Promise<{ ok: boolean; data?: CrawlWebsiteResult; error?: string }>;
-  refreshWeeklyTrending: (language?: string) => Promise<void>;
+  refreshWeeklyTrending: (
+    language?: string,
+    since?: "daily" | "weekly" | "monthly",
+    force?: boolean
+  ) => Promise<void>;
+  analyzeGithubRepo: (url: string) => Promise<{ ok: boolean; data?: AnalyzedRepoDTO; error?: string }>;
 
   // Google OAuth & Live Sync
   googleConfigured: boolean;
@@ -175,12 +202,19 @@ interface FlowContextValue {
     useCaseVi: string;
     tags: string[];
     categoryIds?: string[];
+    stars?: number;
     isTrending: boolean;
   }) => void;
+  updateRepoAnalysis: (
+    repoId: string,
+    patch: { aiSummaryVi: string; useCaseVi: string; tags: string[]; language?: string; stars?: number }
+  ) => void;
+  deleteRepo: (repoId: string) => void;
   toggleSaveRepo: (repoId: string) => void;
   toggleFavoriteTrendingRepo: (repo: GitHubRepo, categoryId?: string) => void;
   addRepoCategory: (name: string) => string;
   deleteRepoCategory: (categoryId: string) => void;
+  clearRepoCategories: () => void;
   toggleRepoCategory: (repoId: string, categoryId: string) => void;
   linkRepoToProject: (repoId: string, projectId: string) => void;
 
@@ -192,6 +226,25 @@ interface FlowContextValue {
     aiSummary: string;
     projectId?: string;
   }) => void;
+  markEmailRead: (emailId: string) => void;
+  linkEmailToProject: (emailId: string, projectId: string) => void;
+  sendGmailNow: (input: {
+    to: string;
+    subject: string;
+    text: string;
+    accountEmail?: string;
+    projectId?: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  scheduleEmail: (input: {
+    to: string;
+    subject: string;
+    text: string;
+    accountEmail?: string;
+    projectId?: string;
+    scheduledAt: string;
+  }) => string;
+  cancelScheduledEmail: (id: string) => void;
+  deleteScheduledEmail: (id: string) => void;
   createQuickMeet: (
     title: string,
     startTime: string,
@@ -230,8 +283,12 @@ interface FlowContextValue {
     transport: "stdio" | "sse";
     endpointOrCmd: string;
     description: string;
-  }) => void;
+    env?: Record<string, string>;
+    authToken?: string;
+  }) => Promise<string | null>;
+  inspectMcpServer: (mcpId: string) => Promise<{ ok: boolean; error?: string }>;
   toggleMcpServer: (mcpId: string) => void;
+  deleteMcpServer: (mcpId: string) => void;
 }
 
 const FlowContext = createContext<FlowContextValue | null>(null);
@@ -242,6 +299,7 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
 
   const [activeView, setActiveView] = useState<ActiveView>("home");
+  const [dailyInfoSubView, setDailyInfoSubView] = useState<DailyInfoSubView>("trending");
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [focusedProjectId, setFocusedProjectId] = useState<string | null>(null);
 
@@ -249,6 +307,7 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
   const [tasks, setTasks] = useState<KanbanTask[]>([]);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [emails, setEmails] = useState<EmailThread[]>([]);
+  const [scheduledEmails, setScheduledEmails] = useState<ScheduledEmail[]>([]);
   const [repos, setRepos] = useState<GitHubRepo[]>([]);
   const [repoCategories, setRepoCategories] = useState<RepoCategory[]>([]);
   const [trendingRepos, setTrendingRepos] = useState<GitHubRepo[]>([]);
@@ -276,6 +335,8 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
     "http://localhost:3000/api/google/callback"
   );
   const [googleSyncing, setGoogleSyncing] = useState(false);
+  const [googleOAuthError, setGoogleOAuthError] = useState<string | null>(null);
+  const clearGoogleOAuthError = useCallback(() => setGoogleOAuthError(null), []);
 
   // Load auth session on mount
   useEffect(() => {
@@ -299,6 +360,7 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       setTasks([]);
       setEvents([]);
       setEmails([]);
+      setScheduledEmails([]);
       setRepos([]);
       setRepoCategories([]);
       setQuotes([]);
@@ -317,6 +379,7 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
         setTasks(data.tasks ?? []);
         setEvents(data.events ?? []);
         setEmails(data.emails ?? []);
+        setScheduledEmails(data.scheduledEmails ?? []);
         setRepos(
           (data.repos ?? []).map((r) => ({
             ...r,
@@ -351,6 +414,7 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       tasks,
       events,
       emails,
+      scheduledEmails,
       repos,
       repoCategories,
       quotes,
@@ -415,52 +479,114 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(timer);
   }, [islandNotice]);
 
-  // Fetch Weekly GitHub Trending automatically
-  const refreshWeeklyTrending = useCallback(async (language = "") => {
-    setTrendingLoading(true);
-    try {
-      const qs = new URLSearchParams({ since: "weekly" });
-      if (language) qs.set("language", language);
-      const res = await fetch(`/api/github-trending?${qs.toString()}`);
-      if (res.ok) {
-        const json = await res.json();
-        const mapped: GitHubRepo[] = (json.repos || []).map(
-          (r: {
-            id: string;
-            owner: string;
-            name: string;
-            fullName: string;
-            description: string;
-            language: string;
-            stars: number;
-            starsThisWeek: number;
-            url: string;
-          }) => ({
-            id: r.id,
-            owner: r.owner,
-            name: r.name,
-            fullName: r.fullName,
-            stars: r.stars,
-            starsToday: r.starsThisWeek,
-            language: r.language,
-            url: r.url,
-            aiSummaryVi: r.description,
-            useCaseVi: "GitHub Trending tuần này",
-            tags: [r.language].filter(Boolean),
-            categoryIds: [],
-            isTrending: true,
-            saved: false,
-          })
-        );
-        setTrendingRepos(mapped);
-        setTrendingUpdatedAt(json.updatedAt || new Date().toISOString());
+  // Fetch GitHub Trending automatically only at 00:00 & 12:00 slots (unless force = true)
+  const refreshWeeklyTrending = useCallback(
+    async (
+      language = "",
+      since: "daily" | "weekly" | "monthly" = "weekly",
+      force = false
+    ) => {
+      const cacheKey = `${since}|${language || "all"}`;
+      const currentSlot = getTrendingSlotKey();
+
+      if (!force && typeof window !== "undefined") {
+        try {
+          const rawCache = localStorage.getItem(TRENDING_CACHE_KEY);
+          if (rawCache) {
+            const cacheMap = JSON.parse(rawCache) as Record<
+              string,
+              { slot: string; updatedAt: string; repos: GitHubRepo[] }
+            >;
+            const hit = cacheMap[cacheKey];
+            if (
+              hit &&
+              hit.slot === currentSlot &&
+              Array.isArray(hit.repos) &&
+              hit.repos.length > 0
+            ) {
+              setTrendingRepos(hit.repos);
+              setTrendingUpdatedAt(hit.updatedAt);
+              return;
+            }
+          }
+        } catch {
+          // ignore cache read error
+        }
       }
-    } catch {
-      // ignore network error
-    } finally {
-      setTrendingLoading(false);
-    }
-  }, []);
+
+      setTrendingLoading(true);
+      try {
+        const qs = new URLSearchParams({ since });
+        if (language) qs.set("language", language);
+        if (force) qs.set("force", "1");
+        const res = await fetch(`/api/github-trending?${qs.toString()}`, {
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const json = await res.json();
+          const mapped: GitHubRepo[] = (json.repos || []).map(
+            (r: {
+              id: string;
+              owner: string;
+              name: string;
+              fullName: string;
+              description: string;
+              language: string;
+              stars: number;
+              starsThisWeek: number;
+              url: string;
+            }) => ({
+              id: r.id,
+              owner: r.owner,
+              name: r.name,
+              fullName: r.fullName,
+              stars: r.stars,
+              starsToday: r.starsThisWeek,
+              language: r.language,
+              url: r.url,
+              aiSummaryVi: r.description,
+              useCaseVi: "GitHub Trending",
+              tags: [r.language].filter(Boolean),
+              categoryIds: [],
+              isTrending: true,
+              saved: false,
+            })
+          );
+          const updatedAt = json.updatedAt || new Date().toISOString();
+          setTrendingRepos(mapped);
+          setTrendingUpdatedAt(updatedAt);
+
+          if (typeof window !== "undefined" && mapped.length > 0) {
+            try {
+              const rawCache = localStorage.getItem(TRENDING_CACHE_KEY);
+              const cacheMap = rawCache ? JSON.parse(rawCache) : {};
+              cacheMap[cacheKey] = {
+                slot: currentSlot,
+                updatedAt,
+                repos: mapped,
+              };
+              localStorage.setItem(TRENDING_CACHE_KEY, JSON.stringify(cacheMap));
+            } catch {
+              // ignore cache write error
+            }
+          }
+        } else {
+          pushIslandNotice({
+            title: "Không tải được GitHub Trending",
+            detail: `HTTP ${res.status}. Vui lòng thử cập nhật lại sau.`,
+            tone: "orange",
+          });
+        }
+      } catch {
+        pushIslandNotice({
+          title: "Lỗi kết nối GitHub Trending",
+          detail: "Kiểm tra lại kết nối mạng trên máy/VPS.",
+          tone: "orange",
+        });
+      } finally {
+        setTrendingLoading(false);
+      }
+    }, [pushIslandNotice]);
 
   const syncGoogleCalendar = useCallback(async () => {
     setGoogleSyncing(true);
@@ -615,41 +741,6 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
     }
   }, [currentUser, refreshWeeklyTrending, refreshGoogleStatus]);
 
-  // Handle OAuth callback query params (?google_connected=... or ?google_error=...)
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const connectedEmail = params.get("google_connected");
-    const googleError = params.get("google_error");
-    const targetView = params.get("view") as ActiveView | null;
-
-    if (!connectedEmail && !googleError) return;
-
-    if (targetView) setActiveView(targetView);
-
-    if (connectedEmail) {
-      pushIslandNotice({
-        title: "Đã ủy quyền Google thành công",
-        detail: `${connectedEmail} · Đã bật Calendar, Meet & Gmail`,
-        tone: "emerald",
-      });
-      refreshGoogleStatus();
-    } else if (googleError) {
-      pushIslandNotice({
-        title: "Chưa thể kết nối Google",
-        detail:
-          googleError === "missing_config"
-            ? "Thiếu GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET trong .env.local"
-            : `Lỗi OAuth: ${googleError}`,
-        tone: "orange",
-      });
-      setActiveView("calendar");
-    }
-
-    const cleanUrl = window.location.pathname;
-    window.history.replaceState({}, "", cleanUrl);
-  }, [pushIslandNotice, refreshGoogleStatus]);
-
   const saveApiKeys = useCallback(
     (keys: ApiKeysConfig) => {
       setApiKeys(keys);
@@ -698,6 +789,48 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [apiKeys.firecrawlApiKey, apiKeys.geminiApiKey, pushIslandNotice]
+  );
+
+  const analyzeGithubRepo = useCallback(
+    async (url: string) => {
+      setAiProcessing(true);
+      try {
+        const res = await fetch("/api/github-analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            url,
+            geminiApiKey: apiKeys.geminiApiKey,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          pushIslandNotice({
+            title: "Không thể đọc repo GitHub",
+            detail: data?.error || "Kiểm tra lại đường dẫn GitHub",
+            tone: "orange",
+          });
+          return { ok: false, error: data?.error || "Lỗi phân tích GitHub" };
+        }
+        const analyzed = data as AnalyzedRepoDTO;
+        pushIslandNotice({
+          title: analyzed.aiAnalyzed
+            ? `AI đã đọc & mô tả ${analyzed.fullName}`
+            : `Đã lấy thông tin ${analyzed.fullName}`,
+          detail: analyzed.aiAnalyzed
+            ? "Đã tóm tắt README tiếng Việt và gợi ý áp dụng"
+            : analyzed.aiError || "Đã lấy mô tả từ GitHub (thêm GEMINI_API_KEY để AI tóm tắt sâu hơn)",
+          tone: analyzed.aiAnalyzed ? "emerald" : "orange",
+        });
+        return { ok: true, data: analyzed };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Lỗi mạng";
+        return { ok: false, error: message };
+      } finally {
+        setAiProcessing(false);
+      }
+    },
+    [apiKeys.geminiApiKey, pushIslandNotice]
   );
 
   // Auth Helpers
@@ -781,24 +914,32 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
     return { ok: true };
   }, []);
 
-  const loginWithGoogle = useCallback((email: string, name: string) => {
-    const normalized = email.trim().toLowerCase();
-    const users = readUsers();
-    let user = users.find((u) => u.email === normalized);
-    if (!user) {
-      user = {
-        id: `usr_g_${Date.now()}`,
-        name: name.trim() || normalized.split("@")[0],
-        email: normalized,
-        passwordHash: simpleHash(`google_${Date.now()}`),
-        createdAt: new Date().toISOString(),
-      };
-      writeUsers([...users, user]);
-    }
-    localStorage.setItem(SESSION_KEY, JSON.stringify(user));
-    setCurrentUser(user);
-    setActiveView("home");
-  }, []);
+  const loginWithGoogle = useCallback(
+    (email: string, name: string, picture?: string) => {
+      const normalized = email.trim().toLowerCase();
+      const users = readUsers();
+      let user = users.find((u) => u.email === normalized);
+      if (!user) {
+        user = {
+          id: `usr_g_${Date.now()}`,
+          name: name.trim() || normalized.split("@")[0],
+          email: normalized,
+          passwordHash: simpleHash(`google_${Date.now()}`),
+          picture,
+          createdAt: new Date().toISOString(),
+        };
+        writeUsers([...users, user]);
+      } else if (picture && user.picture !== picture) {
+        user = { ...user, name: name.trim() || user.name, picture };
+        writeUsers(users.map((u) => (u.email === normalized ? user! : u)));
+      }
+      localStorage.setItem(SESSION_KEY, JSON.stringify(user));
+      setCurrentUser(user);
+      setGoogleOAuthError(null);
+      setActiveView("home");
+    },
+    []
+  );
 
   const logout = useCallback(() => {
     localStorage.removeItem(SESSION_KEY);
@@ -807,6 +948,80 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
     setPreviewQuoteId(null);
     setActiveView("home");
   }, []);
+
+  // Handle OAuth callback query params (?google_login=..., ?google_connected=... or ?google_error=...)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const loginEmail = params.get("google_login");
+    const connectedEmail = params.get("google_connected");
+    const googleError = params.get("google_error");
+    const intent = params.get("intent");
+    const targetView = params.get("view") as ActiveView | null;
+
+    if (!loginEmail && !connectedEmail && !googleError) return;
+
+    const cleanUrl = window.location.pathname;
+    window.history.replaceState({}, "", cleanUrl);
+
+    if (loginEmail) {
+      (async () => {
+        try {
+          const res = await fetch("/api/google/status", { cache: "no-store" });
+          if (!res.ok) {
+            setGoogleOAuthError("Không thể xác minh phiên đăng nhập Google.");
+            return;
+          }
+          const data = await res.json();
+          const accounts: { email: string; name: string; picture?: string }[] =
+            Array.isArray(data.accounts) ? data.accounts : [];
+          const matched =
+            accounts.find(
+              (a) => a.email.toLowerCase() === loginEmail.toLowerCase()
+            ) || accounts[0];
+          if (!matched) {
+            setGoogleOAuthError("Không tìm thấy thông tin tài khoản Google sau xác thực.");
+            return;
+          }
+          loginWithGoogle(matched.email, matched.name, matched.picture);
+          pushIslandNotice({
+            title: "Đăng nhập Gmail thành công",
+            detail: `${matched.email} · Đã đồng bộ Calendar, Meet & Gmail`,
+            tone: "emerald",
+          });
+        } catch {
+          setGoogleOAuthError("Lỗi kết nối khi hoàn tất đăng nhập Google.");
+        }
+      })();
+      return;
+    }
+
+    if (targetView) setActiveView(targetView);
+
+    if (connectedEmail) {
+      pushIslandNotice({
+        title: "Đã ủy quyền Google thành công",
+        detail: `${connectedEmail} · Đã bật Calendar, Meet & Gmail`,
+        tone: "emerald",
+      });
+      refreshGoogleStatus();
+    } else if (googleError) {
+      const errorText =
+        googleError === "missing_config"
+          ? "Chưa cấu hình GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET trong .env.local"
+          : `Lỗi xác thực Google OAuth: ${googleError}`;
+      if (intent === "login" || !currentUser) {
+        setGoogleOAuthError(errorText);
+      } else {
+        pushIslandNotice({
+          title: "Chưa thể kết nối Google",
+          detail: errorText,
+          tone: "orange",
+        });
+        setActiveView("calendar");
+      }
+    }
+  }, [currentUser, loginWithGoogle, pushIslandNotice, refreshGoogleStatus]);
 
   // Focus & Selection
   const toggleFocusProject = useCallback((id: string) => {
@@ -907,11 +1122,11 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
         p.id !== projectId
           ? p
           : {
-              ...p,
-              sopChecklist: p.sopChecklist.map((s) =>
-                s.id === sopId ? { ...s, done: !s.done } : s
-              ),
-            }
+            ...p,
+            sopChecklist: p.sopChecklist.map((s) =>
+              s.id === sopId ? { ...s, done: !s.done } : s
+            ),
+          }
       )
     );
   }, []);
@@ -924,17 +1139,17 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
           p.id !== projectId
             ? p
             : {
-                ...p,
-                sopChecklist: [
-                  ...p.sopChecklist,
-                  {
-                    id: `sop_${Date.now()}`,
-                    label: label.trim(),
-                    done: false,
-                    stage,
-                  },
-                ],
-              }
+              ...p,
+              sopChecklist: [
+                ...p.sopChecklist,
+                {
+                  id: `sop_${Date.now()}`,
+                  label: label.trim(),
+                  done: false,
+                  stage,
+                },
+              ],
+            }
         )
       );
     },
@@ -1012,6 +1227,11 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
     );
   }, []);
 
+  const clearRepoCategories = useCallback(() => {
+    setRepoCategories([]);
+    setRepos((prev) => prev.map((r) => ({ ...r, categoryIds: [] })));
+  }, []);
+
   const toggleRepoCategory = useCallback((repoId: string, categoryId: string) => {
     setRepos((prev) =>
       prev.map((r) => {
@@ -1036,16 +1256,18 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       useCaseVi: string;
       tags: string[];
       categoryIds?: string[];
+      stars?: number;
       isTrending: boolean;
     }) => {
       const cleanName = input.fullName.trim().replace(/^https?:\/\/github\.com\//, "");
       const [owner = "github", name = cleanName] = cleanName.split("/");
+      const fullName = cleanName.includes("/") ? cleanName : `${owner}/${name}`;
       const newRepo: GitHubRepo = {
         id: `repo_${Date.now()}`,
         owner,
         name,
-        fullName: cleanName.includes("/") ? cleanName : `${owner}/${name}`,
-        stars: 0,
+        fullName,
+        stars: Number(input.stars) || 0,
         starsToday: 0,
         language: input.language.trim() || "TypeScript",
         url: input.url.trim() || `https://github.com/${cleanName}`,
@@ -1056,15 +1278,83 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
         isTrending: input.isTrending,
         saved: true,
       };
-      setRepos((prev) => [newRepo, ...prev]);
+      setRepos((prev) => {
+        const existing = prev.find(
+          (r) => r.fullName.toLowerCase() === fullName.toLowerCase()
+        );
+        if (existing) {
+          return prev.map((r) =>
+            r.id === existing.id
+              ? {
+                ...r,
+                saved: true,
+                stars: newRepo.stars || r.stars,
+                language: newRepo.language || r.language,
+                aiSummaryVi: newRepo.aiSummaryVi,
+                useCaseVi: newRepo.useCaseVi,
+                tags: newRepo.tags,
+                categoryIds: Array.from(
+                  new Set([...r.categoryIds, ...(input.categoryIds ?? [])])
+                ),
+              }
+              : r
+          );
+        }
+        return [newRepo, ...prev];
+      });
       pushIslandNotice({
-        title: "Đã lưu Repo mới",
-        detail: newRepo.fullName,
+        title: "Đã lưu Repo vào Yêu thích",
+        detail: fullName,
         tone: "emerald",
       });
     },
     [pushIslandNotice]
   );
+
+  const updateRepoAnalysis = useCallback(
+    (
+      repoId: string,
+      patch: {
+        aiSummaryVi: string;
+        useCaseVi: string;
+        tags: string[];
+        language?: string;
+        stars?: number;
+      }
+    ) => {
+      setRepos((prev) =>
+        prev.map((r) =>
+          r.id === repoId
+            ? {
+              ...r,
+              aiSummaryVi: patch.aiSummaryVi,
+              useCaseVi: patch.useCaseVi,
+              tags: patch.tags,
+              language: patch.language || r.language,
+              stars: patch.stars ?? r.stars,
+            }
+            : r
+        )
+      );
+      setTrendingRepos((prev) =>
+        prev.map((r) =>
+          r.id === repoId
+            ? {
+              ...r,
+              aiSummaryVi: patch.aiSummaryVi,
+              useCaseVi: patch.useCaseVi,
+              tags: patch.tags,
+            }
+            : r
+        )
+      );
+    },
+    []
+  );
+
+  const deleteRepo = useCallback((repoId: string) => {
+    setRepos((prev) => prev.filter((r) => r.id !== repoId));
+  }, []);
 
   const toggleSaveRepo = useCallback((repoId: string) => {
     setRepos((prev) =>
@@ -1082,12 +1372,12 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
             return prev.map((r) =>
               r.id === existing.id
                 ? {
-                    ...r,
-                    saved: true,
-                    categoryIds: hasCat
-                      ? r.categoryIds
-                      : [...r.categoryIds, categoryId],
-                  }
+                  ...r,
+                  saved: true,
+                  categoryIds: hasCat
+                    ? r.categoryIds
+                    : [...r.categoryIds, categoryId],
+                }
                 : r
             );
           }
@@ -1191,6 +1481,167 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
     },
     [currentUser?.email, googleAccounts, pushIslandNotice]
   );
+
+  const markEmailRead = useCallback((emailId: string) => {
+    setEmails((prev) =>
+      prev.map((m) => (m.id === emailId ? { ...m, unread: !m.unread } : m))
+    );
+  }, []);
+
+  const linkEmailToProject = useCallback(
+    (emailId: string, projectId: string) => {
+      setEmails((prev) =>
+        prev.map((m) => (m.id === emailId ? { ...m, projectId } : m))
+      );
+      setProjects((prev) =>
+        prev.map((p) =>
+          p.id === projectId && !p.linkedEmailIds.includes(emailId)
+            ? { ...p, linkedEmailIds: [...p.linkedEmailIds, emailId] }
+            : p
+        )
+      );
+      const proj = projects.find((p) => p.id === projectId);
+      if (proj) {
+        pushIslandNotice({
+          title: "Đã gắn Email vào dự án",
+          detail: proj.name,
+          tone: "blue",
+        });
+      }
+    },
+    [projects, pushIslandNotice]
+  );
+
+  const sendGmailNow = useCallback(
+    async (input: {
+      to: string;
+      subject: string;
+      text: string;
+      accountEmail?: string;
+      projectId?: string;
+    }) => {
+      try {
+        const res = await fetch("/api/google/gmail", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            to: input.to.trim(),
+            subject: input.subject.trim(),
+            text: input.text.trim(),
+            accountEmail: input.accountEmail,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          const err = String(data?.error || "Gửi email thất bại.");
+          pushIslandNotice({
+            title: "Không gửi được email",
+            detail: err,
+            tone: "orange",
+          });
+          return { ok: false, error: err };
+        }
+        pushIslandNotice({
+          title: "Đã gửi email qua Gmail",
+          detail: `Tới ${input.to} (${data.from || input.accountEmail || "Gmail"})`,
+          tone: "emerald",
+        });
+        return { ok: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Lỗi mạng";
+        return { ok: false, error: msg };
+      }
+    },
+    [pushIslandNotice]
+  );
+
+  const scheduleEmail = useCallback(
+    (input: {
+      to: string;
+      subject: string;
+      text: string;
+      accountEmail?: string;
+      projectId?: string;
+      scheduledAt: string;
+    }) => {
+      const id = `sched_${Date.now()}`;
+      const accountEmail =
+        input.accountEmail ||
+        googleAccounts.find((a) => a.connected)?.email ||
+        googleAccounts[0]?.email ||
+        currentUser?.email ||
+        "";
+      const item: ScheduledEmail = {
+        id,
+        to: input.to.trim(),
+        subject: input.subject.trim(),
+        text: input.text.trim(),
+        accountEmail,
+        projectId: input.projectId || undefined,
+        scheduledAt: input.scheduledAt,
+        status: "pending",
+        createdAt: new Date().toISOString(),
+      };
+      setScheduledEmails((prev) => [item, ...prev]);
+      pushIslandNotice({
+        title: "Đã lên lịch gửi email",
+        detail: `${item.to} · ${new Date(item.scheduledAt).toLocaleString("vi-VN")}`,
+        tone: "indigo",
+      });
+      return id;
+    },
+    [currentUser?.email, googleAccounts, pushIslandNotice]
+  );
+
+  const cancelScheduledEmail = useCallback((id: string) => {
+    setScheduledEmails((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, status: "cancelled" } : s))
+    );
+  }, []);
+
+  const deleteScheduledEmail = useCallback((id: string) => {
+    setScheduledEmails((prev) => prev.filter((s) => s.id !== id));
+  }, []);
+
+  // Background auto-dispatcher for due scheduled emails (every 15 seconds)
+  useEffect(() => {
+    if (!currentUser) return;
+    const checkAndSend = async () => {
+      const nowMs = Date.now();
+      const due = scheduledEmails.filter(
+        (s) => s.status === "pending" && new Date(s.scheduledAt).getTime() <= nowMs
+      );
+      if (due.length === 0) return;
+
+      for (const item of due) {
+        // Optimistically mark sending to avoid duplicate sends
+        setScheduledEmails((prev) =>
+          prev.map((s) =>
+            s.id === item.id ? { ...s, status: "sent", sentAt: new Date().toISOString() } : s
+          )
+        );
+        const res = await sendGmailNow({
+          to: item.to,
+          subject: item.subject,
+          text: item.text,
+          accountEmail: item.accountEmail,
+          projectId: item.projectId,
+        });
+        if (!res.ok) {
+          setScheduledEmails((prev) =>
+            prev.map((s) =>
+              s.id === item.id
+                ? { ...s, status: "failed", error: res.error || "Gửi thất bại" }
+                : s
+            )
+          );
+        }
+      }
+    };
+
+    const timer = setInterval(checkAndSend, 15000);
+    return () => clearInterval(timer);
+  }, [currentUser, scheduledEmails, sendGmailNow]);
 
   const createQuickMeet = useCallback(
     async (
@@ -1429,19 +1880,19 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
         prev.map((q) =>
           q.id === quoteId
             ? {
-                ...q,
-                items: [
-                  ...q.items,
-                  {
-                    id: `qi_${Date.now()}`,
-                    name: name.trim(),
-                    description: description.trim() || "Hạng mục triển khai",
-                    hours: Number(hours) || 1,
-                    rateVnd: Number(rateVnd) || 0,
-                    reusedRepoId: repoId,
-                  },
-                ],
-              }
+              ...q,
+              items: [
+                ...q.items,
+                {
+                  id: `qi_${Date.now()}`,
+                  name: name.trim(),
+                  description: description.trim() || "Hạng mục triển khai",
+                  hours: Number(hours) || 1,
+                  rateVnd: Number(rateVnd) || 0,
+                  reusedRepoId: repoId,
+                },
+              ],
+            }
             : q
         )
       );
@@ -1482,32 +1933,119 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
     [previewQuoteId, pushIslandNotice, quotes]
   );
 
+  const inspectMcpConfig = useCallback(
+    async (
+      mcpId: string,
+      cfg: {
+        name: string;
+        transport: "stdio" | "sse";
+        endpointOrCmd: string;
+        env?: Record<string, string>;
+        authToken?: string;
+      }
+    ) => {
+      try {
+        const res = await fetch("/api/mcp/inspect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(cfg),
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          setMcps((prev) =>
+            prev.map((m) =>
+              m.id === mcpId
+                ? {
+                  ...m,
+                  status: "connected",
+                  enabled: true,
+                  toolsCount: Number(data.toolsCount) || 0,
+                  tools: Array.isArray(data.tools) ? data.tools : [],
+                  lastError: undefined,
+                }
+                : m
+            )
+          );
+          pushIslandNotice({
+            title: `Đã kết nối ${cfg.name}`,
+            detail: `Tìm thấy ${data.toolsCount || 0} MCP tools khả dụng`,
+            tone: "emerald",
+          });
+          return { ok: true };
+        }
+        const errMsg = String(data?.error || "Không thể kết nối MCP");
+        setMcps((prev) =>
+          prev.map((m) =>
+            m.id === mcpId
+              ? { ...m, status: "error", lastError: errMsg }
+              : m
+          )
+        );
+        pushIslandNotice({
+          title: `Lỗi kết nối ${cfg.name}`,
+          detail: errMsg,
+          tone: "orange",
+        });
+        return { ok: false, error: errMsg };
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : "Lỗi mạng";
+        setMcps((prev) =>
+          prev.map((m) =>
+            m.id === mcpId
+              ? { ...m, status: "error", lastError: errMsg }
+              : m
+          )
+        );
+        return { ok: false, error: errMsg };
+      }
+    },
+    [pushIslandNotice]
+  );
+
+  const inspectMcpServer = useCallback(
+    async (mcpId: string) => {
+      const target = mcps.find((m) => m.id === mcpId);
+      if (!target) return { ok: false, error: "Không tìm thấy MCP." };
+      return inspectMcpConfig(mcpId, {
+        name: target.name,
+        transport: target.transport,
+        endpointOrCmd: target.endpointOrCmd,
+        env: target.env,
+        authToken: target.authToken,
+      });
+    },
+    [inspectMcpConfig, mcps]
+  );
+
   const addMcpServer = useCallback(
-    (input: {
+    async (input: {
       name: string;
       transport: "stdio" | "sse";
       endpointOrCmd: string;
       description: string;
+      env?: Record<string, string>;
+      authToken?: string;
     }) => {
-      if (!input.name.trim() || !input.endpointOrCmd.trim()) return;
+      if (!input.name.trim() || !input.endpointOrCmd.trim()) return null;
+      const id = `mcp_${Date.now()}`;
       const newMcp: MCPServer = {
-        id: `mcp_${Date.now()}`,
+        id,
         name: input.name.trim(),
         transport: input.transport,
         endpointOrCmd: input.endpointOrCmd.trim(),
-        status: "connected",
+        status: "idle",
         toolsCount: 0,
+        tools: [],
+        env: input.env,
+        authToken: input.authToken,
         description: input.description.trim() || "MCP Server tùy chỉnh",
         enabled: true,
       };
       setMcps((prev) => [newMcp, ...prev]);
-      pushIslandNotice({
-        title: "Đã thêm MCP Server",
-        detail: `${newMcp.name} (${newMcp.transport.toUpperCase()})`,
-        tone: "indigo",
-      });
+      await inspectMcpConfig(id, newMcp);
+      return id;
     },
-    [pushIslandNotice]
+    [inspectMcpConfig]
   );
 
   const toggleMcpServer = useCallback((mcpId: string) => {
@@ -1515,13 +2053,17 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       prev.map((m) =>
         m.id === mcpId
           ? {
-              ...m,
-              enabled: !m.enabled,
-              status: !m.enabled ? "connected" : "idle",
-            }
+            ...m,
+            enabled: !m.enabled,
+            status: !m.enabled ? "connected" : "idle",
+          }
           : m
       )
     );
+  }, []);
+
+  const deleteMcpServer = useCallback((mcpId: string) => {
+    setMcps((prev) => prev.filter((m) => m.id !== mcpId));
   }, []);
 
   // Cross-widget Drop Handler
@@ -1667,9 +2209,13 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       requestPasswordReset,
       resetPassword,
       loginWithGoogle,
+      googleOAuthError,
+      clearGoogleOAuthError,
       logout,
       activeView,
       setActiveView,
+      dailyInfoSubView,
+      setDailyInfoSubView,
       selectedProjectId,
       setSelectedProjectId,
       focusedProjectId,
@@ -1679,6 +2225,7 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       tasks,
       events,
       emails,
+      scheduledEmails,
       repos,
       repoCategories,
       trendingRepos,
@@ -1704,6 +2251,7 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       saveApiKeys,
       crawlWebsite,
       refreshWeeklyTrending,
+      analyzeGithubRepo,
       googleConfigured,
       googleRedirectUri,
       googleSyncing,
@@ -1721,13 +2269,22 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       moveTaskStatus,
       deleteTask,
       addRepo,
+      updateRepoAnalysis,
+      deleteRepo,
       toggleSaveRepo,
       toggleFavoriteTrendingRepo,
       addRepoCategory,
       deleteRepoCategory,
+      clearRepoCategories,
       toggleRepoCategory,
       linkRepoToProject,
       addEmail,
+      markEmailRead,
+      linkEmailToProject,
+      sendGmailNow,
+      scheduleEmail,
+      cancelScheduledEmail,
+      deleteScheduledEmail,
       createQuickMeet,
       deleteEvent,
       clearLocalEvents,
@@ -1739,7 +2296,9 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       deleteQuote,
       updateQuoteStatus,
       addMcpServer,
+      inspectMcpServer,
       toggleMcpServer,
+      deleteMcpServer,
     }),
     [
       theme,
@@ -1751,8 +2310,11 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       requestPasswordReset,
       resetPassword,
       loginWithGoogle,
+      googleOAuthError,
+      clearGoogleOAuthError,
       logout,
       activeView,
+      dailyInfoSubView,
       selectedProjectId,
       focusedProjectId,
       toggleFocusProject,
@@ -1761,6 +2323,7 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       tasks,
       events,
       emails,
+      scheduledEmails,
       repos,
       repoCategories,
       trendingRepos,
@@ -1782,6 +2345,7 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       saveApiKeys,
       crawlWebsite,
       refreshWeeklyTrending,
+      analyzeGithubRepo,
       googleConfigured,
       googleRedirectUri,
       googleSyncing,
@@ -1799,13 +2363,22 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       moveTaskStatus,
       deleteTask,
       addRepo,
+      updateRepoAnalysis,
+      deleteRepo,
       toggleSaveRepo,
       toggleFavoriteTrendingRepo,
       addRepoCategory,
       deleteRepoCategory,
+      clearRepoCategories,
       toggleRepoCategory,
       linkRepoToProject,
       addEmail,
+      markEmailRead,
+      linkEmailToProject,
+      sendGmailNow,
+      scheduleEmail,
+      cancelScheduledEmail,
+      deleteScheduledEmail,
       createQuickMeet,
       deleteEvent,
       clearLocalEvents,
@@ -1817,7 +2390,9 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       deleteQuote,
       updateQuoteStatus,
       addMcpServer,
+      inspectMcpServer,
       toggleMcpServer,
+      deleteMcpServer,
     ]
   );
 

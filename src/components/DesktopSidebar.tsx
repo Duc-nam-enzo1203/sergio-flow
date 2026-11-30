@@ -7,7 +7,10 @@ import {
   FolderKanban,
   FileSpreadsheet,
   CalendarDays,
+  Mail,
+  Newspaper,
   GitBranch,
+  Radar,
   Cpu,
   Search,
   Sun,
@@ -19,13 +22,15 @@ import {
 } from "lucide-react";
 import { SergioFlowLogo } from "@/components/SergioFlowLogo";
 import { useFlow } from "@/context/FlowContext";
-import { ActiveView } from "@/types/flow";
+import { ActiveView, DailyInfoSubView } from "@/types/flow";
 import { SPRING_SNAPPY } from "@/lib/format";
 
 export function DesktopSidebar() {
   const {
     activeView,
     setActiveView,
+    dailyInfoSubView,
+    setDailyInfoSubView,
     setSelectedProjectId,
     theme,
     toggleTheme,
@@ -35,6 +40,8 @@ export function DesktopSidebar() {
     projects,
     quotes,
     events,
+    emails,
+    scheduledEmails,
     repos,
     mcps,
   } = useFlow();
@@ -47,27 +54,33 @@ export function DesktopSidebar() {
     icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
     count?: number;
   }[] = [
-    { id: "home", label: "Tổng quan", icon: LayoutGrid },
-    { id: "projects", label: "Dự án & SOP", icon: FolderKanban, count: projects.length },
-    { id: "quotes", label: "Báo giá", icon: FileSpreadsheet, count: quotes.length },
-    { id: "calendar", label: "Lịch & Meet", icon: CalendarDays, count: events.length },
-    { id: "repos", label: "GitHub Vault", icon: GitBranch, count: repos.length },
-    { id: "mcp", label: "MCP Hub", icon: Cpu, count: mcps.filter((m) => m.enabled).length },
-    { id: "settings", label: "Cài đặt API", icon: Settings },
-  ];
+      { id: "home", label: "Tổng quan", icon: LayoutGrid },
+      { id: "projects", label: "Dự án & SOP", icon: FolderKanban, count: projects.length },
+      { id: "quotes", label: "Báo giá", icon: FileSpreadsheet, count: quotes.length },
+      { id: "calendar", label: "Lịch & Meet", icon: CalendarDays, count: events.length },
+      {
+        id: "mail",
+        label: "Email & Lịch gửi",
+        icon: Mail,
+        count:
+          emails.filter((e) => e.unread).length +
+          scheduledEmails.filter((s) => s.status === "pending").length,
+      },
+      { id: "repos", label: "Thông tin hằng ngày", icon: Newspaper },
+      { id: "mcp", label: "MCP Hub", icon: Cpu, count: mcps.filter((m) => m.enabled).length },
+      { id: "settings", label: "Cài đặt API", icon: Settings },
+    ];
 
   return (
     <aside
-      className={`hidden lg:flex flex-col justify-between shrink-0 sticky top-6 h-[calc(100vh-3rem)] liquid-glass-elevated rounded-[20px] p-4 no-print transition-[width] duration-200 ${
-        collapsed ? "w-20" : "w-64"
-      }`}
+      className={`hidden lg:flex flex-col justify-between shrink-0 sticky top-6 h-[calc(100vh-3rem)] liquid-glass-elevated rounded-[20px] p-4 no-print transition-[width] duration-200 ${collapsed ? "w-20" : "w-64"
+        }`}
     >
       <div className="flex flex-col gap-6">
         {/* Brand Row */}
         <div
-          className={`flex items-center gap-2 ${
-            collapsed ? "flex-col justify-center" : "justify-between h-9"
-          }`}
+          className={`flex items-center gap-2 ${collapsed ? "flex-col justify-center" : "justify-between h-9"
+            }`}
         >
           <div className="flex items-center gap-3 min-w-0">
             <SergioFlowLogo size={32} animated />
@@ -93,9 +106,8 @@ export function DesktopSidebar() {
         {/* Search Trigger */}
         <button
           onClick={() => setSpotlightOpen(true)}
-          className={`w-full h-9 rounded-lg liquid-glass-pill hover:bg-slate-500/10 px-3 flex items-center transition-colors ${
-            collapsed ? "justify-center" : "justify-between"
-          }`}
+          className={`w-full h-9 rounded-lg liquid-glass-pill hover:bg-slate-500/10 px-3 flex items-center transition-colors ${collapsed ? "justify-center" : "justify-between"
+            }`}
         >
           <span className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
             <Search className="w-4 h-4 shrink-0" strokeWidth={1.75} />
@@ -120,20 +132,18 @@ export function DesktopSidebar() {
               const Icon = item.icon;
               const isActive = activeView === item.id;
               return (
+                <React.Fragment key={item.id}>
                 <button
-                  key={item.id}
                   onClick={() => {
                     if (item.id === "projects") setSelectedProjectId(null);
                     setActiveView(item.id);
                   }}
                   title={collapsed ? item.label : undefined}
-                  className={`relative w-full h-9 rounded-lg px-3 flex items-center transition-colors ${
-                    collapsed ? "justify-center" : "justify-between"
-                  } ${
-                    isActive
+                  className={`relative w-full h-9 rounded-lg px-3 flex items-center transition-colors ${collapsed ? "justify-center" : "justify-between"
+                    } ${isActive
                       ? "text-slate-900 dark:text-white font-medium"
                       : "text-slate-600 dark:text-slate-400 hover:bg-slate-500/8 hover:text-slate-900 dark:hover:text-white"
-                  }`}
+                    }`}
                 >
                   {isActive && (
                     <motion.div
@@ -145,9 +155,8 @@ export function DesktopSidebar() {
                   <span className="flex items-center gap-3 min-w-0">
                     <span className="w-4 h-4 flex items-center justify-center shrink-0">
                       <Icon
-                        className={`w-4 h-4 ${
-                          isActive ? "text-[#007aff] dark:text-blue-400" : ""
-                        }`}
+                        className={`w-4 h-4 ${isActive ? "text-[#007aff] dark:text-blue-400" : ""
+                          }`}
                         strokeWidth={1.75}
                       />
                     </span>
@@ -161,6 +170,45 @@ export function DesktopSidebar() {
                     </span>
                   )}
                 </button>
+                {item.id === "repos" && !collapsed && (
+                  <div className="ml-5 pl-3 border-l border-slate-500/15 flex flex-col gap-0.5 py-0.5">
+                    {(
+                      [
+                        { sub: "trending", label: "GitHub Trending", icon: GitBranch },
+                        { sub: "radar", label: "Radar 30 ngày", icon: Radar },
+                        { sub: "news", label: "News", icon: Newspaper },
+                      ] as {
+                        sub: DailyInfoSubView;
+                        label: string;
+                        icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+                      }[]
+                    ).map((subItem) => {
+                      const SubIcon = subItem.icon;
+                      const subActive =
+                        activeView === "repos" &&
+                        (dailyInfoSubView === subItem.sub ||
+                          (subItem.sub === "trending" && dailyInfoSubView === "favorites"));
+                      return (
+                        <button
+                          key={subItem.sub}
+                          onClick={() => {
+                            setActiveView("repos");
+                            setDailyInfoSubView(subItem.sub);
+                          }}
+                          className={`w-full h-8 rounded-lg px-2.5 flex items-center gap-2 text-xs transition-colors ${
+                            subActive
+                              ? "bg-[#007aff]/12 text-[#007aff] dark:text-blue-400 font-medium"
+                              : "text-slate-500 dark:text-slate-400 hover:bg-slate-500/8 hover:text-slate-900 dark:hover:text-white"
+                          }`}
+                        >
+                          <SubIcon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                          <span className="truncate">{subItem.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </React.Fragment>
               );
             })}
           </nav>
@@ -171,9 +219,8 @@ export function DesktopSidebar() {
       <div className="flex flex-col gap-2 pt-4 border-t border-slate-500/12">
         <button
           onClick={toggleTheme}
-          className={`w-full h-9 rounded-lg px-3 flex items-center gap-3 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-500/8 transition-colors ${
-            collapsed ? "justify-center" : ""
-          }`}
+          className={`w-full h-9 rounded-lg px-3 flex items-center gap-3 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-500/8 transition-colors ${collapsed ? "justify-center" : ""
+            }`}
         >
           {theme === "light" ? (
             <Moon className="w-4 h-4 shrink-0" strokeWidth={1.75} />
@@ -187,13 +234,22 @@ export function DesktopSidebar() {
 
         {currentUser && (
           <div
-            className={`rounded-xl p-2 bg-slate-500/6 border border-slate-500/10 flex items-center gap-2 ${
-              collapsed ? "justify-center flex-col" : "justify-between"
-            }`}
+            className={`rounded-xl p-2 bg-slate-500/6 border border-slate-500/10 flex items-center gap-2 ${collapsed ? "justify-center flex-col" : "justify-between"
+              }`}
           >
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-medium flex items-center justify-center shrink-0 uppercase">
-                {currentUser.name.slice(0, 1)}
+              <div className="w-8 h-8 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-medium flex items-center justify-center shrink-0 uppercase overflow-hidden">
+                {currentUser.picture ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={currentUser.picture}
+                    alt={currentUser.name}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  currentUser.name.slice(0, 1)
+                )}
               </div>
               {!collapsed && (
                 <div className="min-w-0">

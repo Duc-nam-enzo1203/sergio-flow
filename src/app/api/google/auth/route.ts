@@ -9,15 +9,24 @@ import {
 
 export async function GET(req: NextRequest) {
   const origin = req.nextUrl.origin;
+  const intent = req.nextUrl.searchParams.get("intent") === "login" ? "login" : "connect";
+  const isPopup = req.nextUrl.searchParams.get("popup") === "1";
   const { clientId, redirectUri, configured } = getGoogleOAuthConfig(origin);
 
   if (!configured) {
+    if (isPopup) {
+      const url = new URL("/google-auth-done", origin);
+      url.searchParams.set("google_error", "missing_config");
+      return NextResponse.redirect(url);
+    }
     const url = new URL("/", origin);
     url.searchParams.set("google_error", "missing_config");
+    if (intent === "login") url.searchParams.set("intent", "login");
     return NextResponse.redirect(url);
   }
 
-  const state = crypto.randomBytes(16).toString("hex");
+  const nonce = crypto.randomBytes(16).toString("hex");
+  const state = `${nonce}.${intent}${isPopup ? ".popup" : ""}`;
   const cookieStore = await cookies();
   cookieStore.set(GOOGLE_STATE_COOKIE, state, {
     httpOnly: true,

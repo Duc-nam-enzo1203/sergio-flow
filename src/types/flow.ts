@@ -13,6 +13,7 @@ export interface UserProfile {
   name: string;
   email: string;
   passwordHash: string;
+  picture?: string;
   createdAt: string;
 }
 
@@ -142,6 +143,20 @@ export interface EmailThread {
   isGoogleSynced?: boolean;
 }
 
+export interface ScheduledEmail {
+  id: string;
+  to: string;
+  subject: string;
+  text: string;
+  accountEmail: string;
+  projectId?: string;
+  scheduledAt: string; // ISO datetime
+  status: "pending" | "sent" | "failed" | "cancelled";
+  sentAt?: string;
+  error?: string;
+  createdAt: string;
+}
+
 export interface GitHubRepo {
   id: string;
   owner: string;
@@ -159,6 +174,11 @@ export interface GitHubRepo {
   saved: boolean;
 }
 
+export interface MCPToolInfo {
+  name: string;
+  description?: string;
+}
+
 export interface MCPServer {
   id: string;
   name: string;
@@ -166,6 +186,10 @@ export interface MCPServer {
   endpointOrCmd: string;
   status: "connected" | "idle" | "error";
   toolsCount: number;
+  tools?: MCPToolInfo[];
+  env?: Record<string, string>;
+  authToken?: string;
+  lastError?: string;
   description: string;
   enabled: boolean;
 }
@@ -175,9 +199,12 @@ export type ActiveView =
   | "projects"
   | "quotes"
   | "calendar"
+  | "mail"
   | "repos"
   | "mcp"
   | "settings";
+
+export type DailyInfoSubView = "trending" | "favorites" | "radar" | "news";
 
 export type DragPayload =
   | { type: "repo"; id: string; label: string }

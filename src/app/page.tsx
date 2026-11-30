@@ -10,9 +10,11 @@ import { FloatingDock } from "@/components/FloatingDock";
 import { SpotlightModal } from "@/components/SpotlightModal";
 import { BentoHome } from "@/components/BentoHome";
 import { QuotePreviewModal } from "@/components/QuotePreviewModal";
+import { AiAssistantWidget } from "@/components/AiAssistantWidget";
 import { ProjectsWorkspace } from "@/components/workspaces/ProjectsWorkspace";
 import { QuotesWorkspace } from "@/components/workspaces/QuotesWorkspace";
 import { CalendarWorkspace } from "@/components/workspaces/CalendarWorkspace";
+import { MailWorkspace } from "@/components/workspaces/MailWorkspace";
 import { ReposWorkspace } from "@/components/workspaces/ReposWorkspace";
 import { McpWorkspace } from "@/components/workspaces/McpWorkspace";
 import { SettingsWorkspace } from "@/components/workspaces/SettingsWorkspace";
@@ -47,6 +49,7 @@ function SergioFlowShell() {
             {activeView === "projects" && <ProjectsWorkspace key="projects" />}
             {activeView === "quotes" && <QuotesWorkspace key="quotes" />}
             {activeView === "calendar" && <CalendarWorkspace key="calendar" />}
+            {activeView === "mail" && <MailWorkspace key="mail" />}
             {activeView === "repos" && <ReposWorkspace key="repos" />}
             {activeView === "mcp" && <McpWorkspace key="mcp" />}
             {activeView === "settings" && <SettingsWorkspace key="settings" />}
@@ -57,6 +60,7 @@ function SergioFlowShell() {
       <FloatingDock />
       <SpotlightModal />
       <QuotePreviewModal />
+      <AiAssistantWidget />
     </div>
   );
 }

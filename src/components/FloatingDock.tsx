@@ -7,6 +7,7 @@ import {
   FolderKanban,
   FileSpreadsheet,
   CalendarDays,
+  Mail,
   GitBranch,
   Cpu,
   Search,
@@ -24,14 +25,15 @@ const DOCK_ITEMS: {
   label: string;
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
 }[] = [
-  { id: "home", label: "Tổng quan", icon: LayoutGrid },
-  { id: "projects", label: "Dự án", icon: FolderKanban },
-  { id: "quotes", label: "Báo giá", icon: FileSpreadsheet },
-  { id: "calendar", label: "Lịch", icon: CalendarDays },
-  { id: "repos", label: "Repos", icon: GitBranch },
-  { id: "mcp", label: "MCP", icon: Cpu },
-  { id: "settings", label: "Cài đặt", icon: Settings },
-];
+    { id: "home", label: "Tổng quan", icon: LayoutGrid },
+    { id: "projects", label: "Dự án", icon: FolderKanban },
+    { id: "quotes", label: "Báo giá", icon: FileSpreadsheet },
+    { id: "calendar", label: "Lịch", icon: CalendarDays },
+    { id: "mail", label: "Email", icon: Mail },
+    { id: "repos", label: "Thông tin hằng ngày", icon: GitBranch },
+    { id: "mcp", label: "MCP", icon: Cpu },
+    { id: "settings", label: "Cài đặt", icon: Settings },
+  ];
 
 export function FloatingDock() {
   const {
@@ -60,11 +62,10 @@ export function FloatingDock() {
               key={item.id}
               onClick={() => setActiveView(item.id)}
               title={item.label}
-              className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors shrink-0 ${
-                isActive
+              className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors shrink-0 ${isActive
                   ? "bg-[#007aff] text-white"
                   : "text-slate-600 dark:text-slate-300 hover:bg-slate-500/10"
-              }`}
+                }`}
             >
               <Icon className="w-4 h-4" strokeWidth={1.75} />
             </button>

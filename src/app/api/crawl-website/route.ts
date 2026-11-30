@@ -85,8 +85,8 @@ function detectTechAndFeatures(
   const projectType: CrawlWebsiteResult["projectType"] = hasEcommerce
     ? "ecommerce"
     : hasBlog || hasMultilang
-    ? "website"
-    : "landing-page";
+      ? "website"
+      : "landing-page";
 
   const features: CrawledFeature[] = [
     {
@@ -267,8 +267,8 @@ export async function POST(req: NextRequest) {
       hostingProvider: rawHtml.toLowerCase().includes("vercel")
         ? "Vercel"
         : rawHtml.toLowerCase().includes("cloudflare")
-        ? "Cloudflare"
-        : "",
+          ? "Cloudflare"
+          : "",
       summary:
         description ||
         `Website ${domain} đã được phân tích cấu trúc tự động (${heuristic.features.length} nhóm hạng mục đề xuất).`,
@@ -301,7 +301,7 @@ Content excerpt:
 ${markdown.slice(0, 4500)}`;
 
         const gemRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(
             geminiKey
           )}`,
           {
@@ -331,7 +331,7 @@ ${markdown.slice(0, 4500)}`;
               notes: parsed.notes || result.notes,
               detectedFeatures:
                 Array.isArray(parsed.detectedFeatures) &&
-                parsed.detectedFeatures.length > 0
+                  parsed.detectedFeatures.length > 0
                   ? parsed.detectedFeatures
                   : result.detectedFeatures,
               source: usedFirecrawl ? "firecrawl+gemini" : "html-parser+gemini",

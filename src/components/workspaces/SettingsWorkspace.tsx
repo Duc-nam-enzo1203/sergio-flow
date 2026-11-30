@@ -7,8 +7,6 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
-  Flame,
-  GitBranch,
   KeyRound,
   RefreshCw,
   Unplug,
@@ -68,10 +66,8 @@ export function SettingsWorkspace() {
   const [savingGoogle, setSavingGoogle] = useState(false);
   const [copiedRedirect, setCopiedRedirect] = useState(false);
 
-  // AI & Crawl Keys
+  // AI Key
   const [geminiKey, setGeminiKey] = useState(apiKeys.geminiApiKey);
-  const [firecrawlKey, setFirecrawlKey] = useState(apiKeys.firecrawlApiKey);
-  const [githubToken, setGithubToken] = useState("");
   const [savingKeys, setSavingKeys] = useState(false);
 
   // Test connection results
@@ -133,10 +129,10 @@ export function SettingsWorkspace() {
     e.preventDefault();
     setSavingKeys(true);
     try {
-      // Save to FlowContext (localStorage) for client-side crawl requests
+      // Save to FlowContext (localStorage)
       saveApiKeys({
+        ...apiKeys,
         geminiApiKey: geminiKey.trim(),
-        firecrawlApiKey: firecrawlKey.trim(),
       });
       // Also persist to .env.local on server
       await fetch("/api/settings", {
@@ -144,11 +140,8 @@ export function SettingsWorkspace() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           geminiApiKey: geminiKey.trim(),
-          firecrawlApiKey: firecrawlKey.trim(),
-          githubToken: githubToken.trim(),
         }),
       });
-      setGithubToken("");
       await fetchSnapshot();
     } finally {
       setSavingKeys(false);
@@ -156,7 +149,7 @@ export function SettingsWorkspace() {
   };
 
   const handleTestProvider = async (
-    provider: "gemini" | "firecrawl" | "github",
+    provider: "gemini",
     apiKey: string
   ) => {
     setTesting(provider);
@@ -218,7 +211,7 @@ export function SettingsWorkspace() {
               <span>Cài đặt & Kết nối toàn bộ API</span>
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Trung tâm cấu hình tập trung cho Google Workspace OAuth, Gemini AI, Firecrawl, GitHub và MCP
+              Cấu hình cốt lõi cho Google Workspace OAuth và Gemini AI (các tiện ích mở rộng quản lý trong MCP Hub)
             </p>
           </div>
         </div>
@@ -253,7 +246,7 @@ export function SettingsWorkspace() {
       </div>
 
       {/* Overview Status Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="liquid-glass rounded-2xl p-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 flex items-center justify-center shrink-0">
@@ -265,19 +258,18 @@ export function SettingsWorkspace() {
                 {connectedGoogle.length > 0
                   ? `${connectedGoogle.length} tài khoản đã ủy quyền`
                   : googleConfigured
-                  ? "Đã có OAuth Client"
-                  : "Chưa cấu hình"}
+                    ? "Đã có OAuth Client"
+                    : "Chưa cấu hình"}
               </p>
             </div>
           </div>
           <span
-            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-              connectedGoogle.length > 0
+            className={`w-2.5 h-2.5 rounded-full shrink-0 ${connectedGoogle.length > 0
                 ? "bg-emerald-500"
                 : googleConfigured
-                ? "bg-blue-500"
-                : "bg-amber-500"
-            }`}
+                  ? "bg-blue-500"
+                  : "bg-amber-500"
+              }`}
           />
         </div>
 
@@ -296,34 +288,10 @@ export function SettingsWorkspace() {
             </div>
           </div>
           <span
-            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-              apiKeys.geminiApiKey || snapshot?.env.hasGeminiEnv
+            className={`w-2.5 h-2.5 rounded-full shrink-0 ${apiKeys.geminiApiKey || snapshot?.env.hasGeminiEnv
                 ? "bg-emerald-500"
                 : "bg-slate-400"
-            }`}
-          />
-        </div>
-
-        <div className="liquid-glass rounded-2xl p-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-orange-500/15 text-orange-600 dark:text-orange-300 flex items-center justify-center shrink-0">
-              <Flame className="w-4 h-4" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold">Firecrawl API</p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                {apiKeys.firecrawlApiKey || snapshot?.env.hasFirecrawlEnv
-                  ? "Đã kết nối Key"
-                  : "Dùng HTML Parser mặc định"}
-              </p>
-            </div>
-          </div>
-          <span
-            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-              apiKeys.firecrawlApiKey || snapshot?.env.hasFirecrawlEnv
-                ? "bg-emerald-500"
-                : "bg-slate-400"
-            }`}
+              }`}
           />
         </div>
 
@@ -526,16 +494,16 @@ export function SettingsWorkspace() {
           )}
         </section>
 
-        {/* 2. AI, CRAWL & GITHUB API KEYS (6 cols) */}
+        {/* 2. GEMINI AI API KEY (6 cols) */}
         <section className="xl:col-span-6 liquid-glass rounded-[22px] p-6 flex flex-col gap-5">
           <div className="flex items-center gap-2.5">
             <KeyRound className="w-5 h-5 text-[#007aff] shrink-0" />
             <div>
               <h2 className="text-sm font-semibold">
-                2. API Keys AI, Crawl Website & GitHub
+                2. Gemini AI API Key
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Lưu đồng thời vào trình duyệt và <code className="font-mono">.env.local</code> để dùng ngay không cần restart server
+                Lưu đồng thời vào trình duyệt và <code className="font-mono">.env.local</code> để dùng ngay cho tóm tắt GitHub, phân tích Website & báo giá
               </p>
             </div>
           </div>
@@ -575,11 +543,10 @@ export function SettingsWorkspace() {
               />
               {testResults.gemini && (
                 <p
-                  className={`text-[11px] flex items-center gap-1.5 ${
-                    testResults.gemini.ok
+                  className={`text-[11px] flex items-center gap-1.5 ${testResults.gemini.ok
                       ? "text-emerald-600 dark:text-emerald-400"
                       : "text-rose-600 dark:text-rose-400"
-                  }`}
+                    }`}
                 >
                   {testResults.gemini.ok ? (
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
@@ -587,106 +554,6 @@ export function SettingsWorkspace() {
                     <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                   )}
                   <span>{testResults.gemini.message}</span>
-                </p>
-              )}
-            </div>
-
-            {/* Firecrawl */}
-            <div className="rounded-2xl p-4 bg-slate-500/4 border border-slate-500/12 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Flame className="w-4 h-4 text-orange-500" />
-                  <label className="text-xs font-semibold">
-                    FIRECRAWL_API_KEY
-                  </label>
-                </div>
-                <div className="flex items-center gap-2">
-                  {snapshot?.env.hasFirecrawlEnv && (
-                    <span className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
-                      Env: {snapshot.env.firecrawlPreview}
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => handleTestProvider("firecrawl", firecrawlKey)}
-                    disabled={testing === "firecrawl"}
-                    className="h-7 px-2.5 rounded-lg liquid-glass-pill hover:bg-slate-500/10 text-[11px] font-medium"
-                  >
-                    {testing === "firecrawl" ? "Đang test..." : "Kiểm tra"}
-                  </button>
-                </div>
-              </div>
-              <input
-                type="password"
-                value={firecrawlKey}
-                onChange={(e) => setFirecrawlKey(e.target.value)}
-                placeholder="fc-xxxxxxxxxxxxxxxxxxxxxxxx"
-                className="w-full h-9 rounded-xl px-3 bg-white/70 dark:bg-white/5 text-xs font-mono outline-none border border-slate-500/15 focus:border-[#007aff]"
-              />
-              {testResults.firecrawl && (
-                <p
-                  className={`text-[11px] flex items-center gap-1.5 ${
-                    testResults.firecrawl.ok
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-rose-600 dark:text-rose-400"
-                  }`}
-                >
-                  {testResults.firecrawl.ok ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  ) : (
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                  <span>{testResults.firecrawl.message}</span>
-                </p>
-              )}
-            </div>
-
-            {/* GitHub Token */}
-            <div className="rounded-2xl p-4 bg-slate-500/4 border border-slate-500/12 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <GitBranch className="w-4 h-4 text-slate-600 dark:text-slate-300" />
-                  <label className="text-xs font-semibold">
-                    GITHUB_TOKEN (Tùy chọn)
-                  </label>
-                </div>
-                <div className="flex items-center gap-2">
-                  {snapshot?.env.hasGithubEnv && (
-                    <span className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
-                      Env: {snapshot.env.githubPreview}
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => handleTestProvider("github", githubToken)}
-                    disabled={testing === "github"}
-                    className="h-7 px-2.5 rounded-lg liquid-glass-pill hover:bg-slate-500/10 text-[11px] font-medium"
-                  >
-                    {testing === "github" ? "Đang test..." : "Kiểm tra"}
-                  </button>
-                </div>
-              </div>
-              <input
-                type="password"
-                value={githubToken}
-                onChange={(e) => setGithubToken(e.target.value)}
-                placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
-                className="w-full h-9 rounded-xl px-3 bg-white/70 dark:bg-white/5 text-xs font-mono outline-none border border-slate-500/15 focus:border-[#007aff]"
-              />
-              {testResults.github && (
-                <p
-                  className={`text-[11px] flex items-center gap-1.5 ${
-                    testResults.github.ok
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-rose-600 dark:text-rose-400"
-                  }`}
-                >
-                  {testResults.github.ok ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  ) : (
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                  <span>{testResults.github.message}</span>
                 </p>
               )}
             </div>
@@ -701,10 +568,26 @@ export function SettingsWorkspace() {
                 className="h-9 px-5 rounded-xl bg-[#007aff] hover:bg-[#0066d6] text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-60"
               >
                 {savingKeys && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Lưu toàn bộ API Keys</span>
+                <span>Lưu Gemini API Key</span>
               </button>
             </div>
           </form>
+
+          <div className="rounded-2xl p-4 bg-slate-500/4 border border-slate-500/12 flex items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <p className="text-xs font-semibold">Tiện ích mở rộng (Firecrawl, MCP...)</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Quản lý và kết nối các extension tùy chọn trực tiếp tại MCP Hub.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveView("mcp")}
+              className="h-8 px-3 rounded-lg liquid-glass-pill hover:bg-slate-500/10 text-xs font-medium text-[#007aff] shrink-0"
+            >
+              Mở MCP Hub →
+            </button>
+          </div>
         </section>
       </div>
     </motion.div>

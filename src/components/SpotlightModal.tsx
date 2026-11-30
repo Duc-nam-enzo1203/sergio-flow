@@ -20,9 +20,10 @@ const QUICK_COMMANDS = [
   { id: "go-projects", label: "Tạo hoặc quản lý Dự án & SOP", view: "projects" as const },
   { id: "go-quotes", label: "Lập Báo giá dự án mới (PDF / Web Link)", view: "quotes" as const },
   { id: "go-calendar", label: "Tạo lịch làm việc & Google Meet mới", view: "calendar" as const },
-  { id: "go-repos", label: "Lưu GitHub Repo mới vào Kho", view: "repos" as const },
+  { id: "go-mail", label: "Kiểm tra hộp thư & Lên lịch gửi Email", view: "mail" as const },
+  { id: "go-repos", label: "Mở Thông tin hằng ngày (Trending, Radar, News)", view: "repos" as const },
   { id: "go-mcp", label: "Cấu hình MCP Server mới", view: "mcp" as const },
-  { id: "go-settings", label: "Cài đặt & Kết nối toàn bộ API (Google, Gemini, Firecrawl)", view: "settings" as const },
+  { id: "go-settings", label: "Cài đặt API cốt lõi (Google Workspace, Gemini AI)", view: "settings" as const },
 ];
 
 export function SpotlightModal() {
